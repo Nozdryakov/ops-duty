@@ -67,6 +67,19 @@ docker compose exec app php artisan employee:list
 docker compose exec app php artisan employee:remove 987654321
 ```
 
+### Администраторы по умолчанию
+
+Telegram ID из `DUTY_DEFAULT_ADMINS` в `.env` (через запятую) создаются администраторами
+автоматически при каждом `docker compose up` (сервис `init` запускает `db:seed`):
+
+```dotenv
+DUTY_DEFAULT_ADMINS=111111111,222222222
+```
+
+Уже существующие записи не меняются, в том числе отключённые через `employee:remove`.
+Такие сотрудники получают временное имя `Сотрудник <ID>`, которое заменяется именем
+из профиля Telegram при первом сообщении боту.
+
 Повторный вызов `employee:add` с тем же Telegram ID обновляет имя/роль и снова открывает доступ.
 Username обновляется автоматически, когда сотрудник пишет боту.
 

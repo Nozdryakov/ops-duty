@@ -43,6 +43,17 @@ class Employee extends Model
         return $query->where('is_active', true);
     }
 
+    /** Временное имя для сотрудника, добавленного без имени. */
+    public static function placeholderName(int $telegramId): string
+    {
+        return "Сотрудник {$telegramId}";
+    }
+
+    public function hasPlaceholderName(): bool
+    {
+        return $this->name === self::placeholderName($this->telegram_id);
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === EmployeeRole::Admin;

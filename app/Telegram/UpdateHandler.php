@@ -107,8 +107,18 @@ class UpdateHandler
     {
         $employee = Employee::active()->where('telegram_id', (int) $from['id'])->first();
 
-        if ($employee && ($from['username'] ?? null) !== $employee->username && isset($from['username'])) {
-            $employee->update(['username' => $from['username']]);
+        if ($employee) {
+            if (isset($from['username'])) {
+                $employee->username = $from['username'];
+            }
+
+            // Временное имя заменяется именем из профиля Telegram.
+            $telegramName = trim(($from['first_name'] ?? '').' '.($from['last_name'] ?? ''));
+            if ($employee->hasPlaceholderName() && $telegramName !== '') {
+                $employee->name = $telegramName;
+            }
+
+            $employee->save();
         }
 
         return $employee;

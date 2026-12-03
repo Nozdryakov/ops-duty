@@ -35,7 +35,7 @@ services:
       COMPOSER_HOME: /tmp/composer
     volumes:
       - ./:/var/www
-    command: sh -c "composer install --no-interaction --prefer-dist --no-progress && (grep -q '^APP_KEY=base64' .env || php artisan key:generate --force) && php artisan migrate --force"
+    command: sh -c "composer install --no-interaction --prefer-dist --no-progress && (grep -q '^APP_KEY=base64' .env || php artisan key:generate --force) && php artisan migrate --force && php artisan db:seed --force"
     restart: "no"
     depends_on:
       postgres:
