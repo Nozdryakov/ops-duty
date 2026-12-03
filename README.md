@@ -1,59 +1,142 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# OpsDuty — Telegram-бот для управления дежурствами
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Бот показывает текущего дежурного и график, позволяет администратору назначать дежурства,
+а сотрудникам — передавать и принимать их. Работает через Telegram Long Polling,
+публичный адрес и webhook не нужны.
 
-## About Laravel
+Стек: Laravel 13, PostgreSQL, Redis (очереди и кэш), Docker Compose.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Быстрый старт
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+1. Создайте бота у [@BotFather](https://t.me/BotFather) (`/newbot`) и скопируйте токен.
+2. Подготовьте `.env`:
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+   ```sh
+   cp .env.example .env
+   ```
 
-## Learning Laravel
+   Укажите токен и при необходимости пароль БД:
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+   ```dotenv
+   TELEGRAM_BOT_TOKEN=123456789:AA...
+   DB_PASSWORD=придумайте_пароль
+   ```
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+   Если UID/GID вашего пользователя не 1000, задайте `HOST_UID` / `HOST_GID` (`id -u`, `id -g`).
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+3. Запустите контейнеры:
 
-## Agentic Development
+   ```sh
+   docker compose up -d --build
+   ```
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+   Сервис `init` сам установит зависимости Composer, сгенерирует `APP_KEY` (если его нет)
+   и выполнит миграции. После него автоматически стартуют:
 
-```bash
-composer require laravel/boost --dev
+   | Сервис      | Назначение                                     |
+   |-------------|------------------------------------------------|
+   | `bot`       | `php artisan telegram:poll` — Long Polling     |
+   | `queue`     | `php artisan queue:work` — отправка уведомлений |
+   | `scheduler` | `php artisan schedule:work` — напоминания       |
+   | `postgres`, `redis` | БД и очереди                           |
 
-php artisan boost:install
+4. Добавьте первого администратора (см. ниже) и отправьте боту `/start`.
+
+После изменения токена в `.env` перезапустите бота и воркеры:
+
+```sh
+docker compose restart bot queue scheduler
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## Добавление сотрудников
 
-## Contributing
+Доступ к боту есть только у сотрудников из базы. Чтобы узнать свой Telegram ID, достаточно написать
+боту `/start` — незарегистрированному пользователю бот ответит отказом и покажет его ID.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+```sh
+# Администратор
+docker compose exec app php artisan employee:add 123456789 "Иван Петров" --username=ivan --admin
 
-## Code of Conduct
+# Сотрудник
+docker compose exec app php artisan employee:add 987654321 "Анна Смирнова" --username=anna
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+# Список сотрудников
+docker compose exec app php artisan employee:list
 
-## Security Vulnerabilities
+# Закрыть доступ (история дежурств сохраняется)
+docker compose exec app php artisan employee:remove 987654321
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Повторный вызов `employee:add` с тем же Telegram ID обновляет имя/роль и снова открывает доступ.
+Username обновляется автоматически, когда сотрудник пишет боту.
 
-## License
+> Telegram не позволяет боту писать первым: сотрудник должен хотя бы раз отправить боту `/start`,
+> иначе уведомления ему не доставляются (ошибка записывается в лог).
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
-# ops-duty
+## Возможности
+
+Всё управление — кнопками главного меню:
+
+- **👤 Кто дежурный?** — текущий дежурный, его username, дата и следующий дежурный.
+- **📅 График дежурств** — неделя с подсветкой текущего дня и дней без дежурного, переключение недель.
+- **✏️ Назначить дежурство** (только администратор):
+  - выбор сотрудника → выбор одного или нескольких дней в календаре → подтверждение;
+  - изменение или отмена существующего дежурства.
+  На одну дату назначается только один дежурный; если дата занята, прежний дежурный заменяется
+  и получает уведомление об отмене.
+- **🔄 Передать дежурство** — выбор своего дежурства (сегодня или будущего) и сотрудника.
+  До подтверждения ответственность остаётся за отправителем; запрос можно отозвать.
+- **✅ Принять дежурство** — входящие запросы с кнопками «Принять» / «Отклонить»
+  (они же приходят в уведомлении). Обе стороны получают сообщение о результате,
+  вся история передач хранится в таблице `duty_transfers`.
+
+Права проверяются в обработчиках и в сервисе, а не только скрытием кнопок. Изменения выполняются
+в транзакциях с блокировкой строк; уникальный индекс по дате исключает двух дежурных на один день.
+
+## Уведомления
+
+Отправляются через очередь (Redis):
+
+- о назначении и отмене дежурства, о запросе, принятии, отклонении и отзыве передачи;
+- напоминание о завтрашнем дежурстве — в `DUTY_REMINDER_TIME`;
+- о начале дежурства — в `DUTY_START_TIME` в день дежурства.
+
+Планировщик каждую минуту запускает `duty:notify`; каждое напоминание отправляется один раз.
+
+```dotenv
+DUTY_TIMEZONE=Europe/Moscow   # часовой пояс: «сегодня» и время уведомлений
+DUTY_REMINDER_TIME=18:00
+DUTY_START_TIME=09:00
+TELEGRAM_POLLING_TIMEOUT=25   # секунд на один запрос getUpdates
+```
+
+Настройки собраны в `config/duty.php`.
+
+## Тесты
+
+```sh
+docker compose exec app php artisan test
+```
+
+Тесты покрывают назначение, отмену, передачу и принятие дежурств (включая повторное принятие,
+передачу самому себе и проверку прав), обработку кнопок бота и отправку напоминаний.
+
+## Логи
+
+```sh
+docker compose logs -f bot queue scheduler
+```
+
+Логи приложения: `storage/logs/`.
+
+## Структура
+
+```
+app/Console/Commands/    telegram:poll, duty:notify, employee:add|list|remove
+app/Services/            DutyService (бизнес-логика), DutyNotifier (уведомления)
+app/Telegram/            клиент Bot API, маршрутизация обновлений, клавиатуры, календарь
+app/Telegram/Handlers/   обработчики разделов меню
+app/Jobs/                SendTelegramMessage (очередь)
+app/Models/              Employee, Duty, DutyTransfer
+config/duty.php          токен, часовой пояс, время уведомлений
+```

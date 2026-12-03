@@ -1,0 +1,98 @@
+name: ops-duty
+
+x-php: &php
+  build:
+    context: .
+    dockerfile: docker/php/Dockerfile
+  image: ops-duty-php:local
+  working_dir: /var/www
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  environment:
+    HOME: /tmp
+    COMPOSER_HOME: /tmp/composer
+  volumes:
+    - ./:/var/www
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    init:
+      condition: service_completed_successfully
+
+services:
+  # Однократная подготовка: зависимости и миграции. Остальные сервисы ждут её завершения.
+  init:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    image: ops-duty-php:local
+    working_dir: /var/www
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+      COMPOSER_HOME: /tmp/composer
+    volumes:
+      - ./:/var/www
+    command: sh -c "composer install --no-interaction --prefer-dist --no-progress && (grep -q '^APP_KEY=base64' .env || php artisan key:generate --force) && php artisan migrate --force"
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Telegram-бот (Long Polling).
+  bot:
+    <<: *php
+    command: php artisan telegram:poll
+    stop_grace_period: 40s
+
+  app:
+    <<: *php
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: php artisan serve --host=0.0.0.0 --port=8000
+
+  queue:
+    <<: *php
+    command: php artisan queue:work --sleep=3 --tries=3 --timeout=90
+    stop_grace_period: 100s
+
+  scheduler:
+    <<: *php
+    command: php artisan schedule:work
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  redis_data:
