@@ -1,0 +1,51 @@
+# Production-образ: код и зависимости (без dev-пакетов) запечены в образ,
+# процессы работают от www-data. Используется в compose.prod.yaml.
+FROM php:8.5-cli
+
+ENV TZ=UTC
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    unzip \
+    ca-certificates \
+    tzdata \
+    libpq-dev \
+    libzip-dev \
+    libicu-dev \
+    libpng-dev \
+    libjpeg-dev \
+    libfreetype6-dev \
+    libwebp-dev \
+    && docker-php-ext-configure gd \
+        --with-freetype \
+        --with-jpeg \
+        --with-webp \
+    && docker-php-ext-install -j$(nproc) \
+        pdo_pgsql \
+        bcmath \
+        pcntl \
+        sockets \
+        intl \
+        zip \
+        gd \
+        exif \
+    && pecl install redis \
+    && docker-php-ext-enable redis \
+    && rm -rf /tmp/pear \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY docker/php/php.prod.ini /usr/local/etc/php/conf.d/custom.ini
+
+WORKDIR /var/www
+
+# Сначала только зависимости, чтобы слой кэшировался между релизами.
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress
+
+COPY . .
+RUN composer dump-autoload --optimize --no-dev --no-interaction \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+USER www-data

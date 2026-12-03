@@ -10,3 +10,7 @@ storage/framework/sessions/*
 storage/framework/views/*
 .idea
 .vscode
+bootstrap/cache/*.php
+storage/app/*
+!storage/app/private
+!storage/app/public

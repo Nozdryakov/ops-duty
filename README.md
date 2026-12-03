@@ -142,6 +142,40 @@ docker compose logs -f bot queue scheduler
 
 Логи приложения: `storage/logs/`.
 
+## Продакшен
+
+Для сервера есть отдельная конфигурация `compose.prod.yaml`: код и зависимости без dev-пакетов
+запечены в образ (`docker/php/Dockerfile.prod`), процессы работают от `www-data`, наружу не открыт
+ни один порт, у сервисов есть лимиты памяти и ротация логов Docker.
+
+Первая установка:
+
+```sh
+git clone https://github.com/Nozdryakov/ops-duty.git /opt/ops-duty
+cd /opt/ops-duty
+cp .env.example .env && chmod 600 .env
+# APP_ENV=production, APP_DEBUG=false, APP_KEY, DB_PASSWORD, TELEGRAM_BOT_TOKEN, DUTY_DEFAULT_ADMINS
+docker compose -f compose.prod.yaml up -d --build
+```
+
+Обновление (после `git push`):
+
+```sh
+cd /opt/ops-duty && ./deploy.sh
+```
+
+Скрипт делает `git pull`, собирает образ и пересоздаёт контейнеры; миграции выполняет `init`.
+Если сборка упадёт, бот продолжит работать на старой версии.
+
+Команды artisan на сервере:
+
+```sh
+docker compose -f compose.prod.yaml exec bot php artisan employee:list
+```
+
+Один токен может опрашивать только один экземпляр бота: не запускайте локальный `bot`
+с тем же токеном, что и на сервере.
+
 ## Структура
 
 ```

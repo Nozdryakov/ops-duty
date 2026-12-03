@@ -1,0 +1,98 @@
+# Production-окружение: docker compose -f compose.prod.yaml up -d --build
+# Обновление на сервере: ./deploy.sh
+#
+# Наружу не публикуется ни один порт: бот работает через Long Polling.
+# У каждого сервиса есть лимит памяти, чтобы стек не мешал соседним проектам на сервере.
+name: ops-duty
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-php: &php
+  image: ops-duty-php:prod
+  env_file: .env
+  volumes:
+    - storage:/var/www/storage
+  restart: unless-stopped
+  mem_limit: 384m
+  logging: *logging
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    init:
+      condition: service_completed_successfully
+
+services:
+  # Миграции и администраторы по умолчанию. Запускается при каждом деплое до остальных сервисов.
+  init:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile.prod
+    image: ops-duty-php:prod
+    env_file: .env
+    volumes:
+      - storage:/var/www/storage
+    command: sh -c "php artisan migrate --force && php artisan db:seed --force"
+    restart: "no"
+    mem_limit: 384m
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  bot:
+    <<: *php
+    command: php artisan telegram:poll
+    stop_grace_period: 40s
+
+  queue:
+    <<: *php
+    command: php artisan queue:work --sleep=3 --tries=3 --timeout=90
+    stop_grace_period: 100s
+
+  scheduler:
+    <<: *php
+    command: php artisan schedule:work
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    mem_limit: 512m
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    mem_limit: 256m
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  storage:
+  postgres_data:
+  redis_data:
